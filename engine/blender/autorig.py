@@ -18,6 +18,7 @@ Tanpa GPU/ML:
 5. Animasi prosedural (rotasi didefinisikan di ruang armature lalu dikonversi ke ruang tulang).
 """
 
+import heapq
 import json
 import math
 import sys
@@ -178,7 +179,7 @@ def find_neck():
     for i, x in enumerate(w):
         if x > run_max:
             run_max, head_i = x, i
-        elif run_max > 0.06 * H and x < 0.8 * run_max:
+        elif run_max > 0.06 * H and x < 0.8 * run_max and zs[0] - zs[i] > 0.1 * H:  # < 0,1H = antena/hiasan
             break
     else:
         return None
@@ -190,7 +191,60 @@ def find_neck():
             break
     if lo_i == head_i:
         return None
+    # Pipi-rahang sering hampir selebar leher; ambil ujung bawah bagian sempit itu, bukan setinggi hidung.
+    while lo_i + 1 < len(w) and w[lo_i + 1] <= lo * 1.1:
+        lo_i += 1
     return float(zs[lo_i])
+
+
+def limb_tips(src):
+    """Ujung anggota badan: titik terjauh setempat bila diukur menyusuri permukaan mesh dari `src`.
+
+    Jarak lurus tertipu paha/tas yang kebetulan jauh; menyusuri permukaan, tangan tetap ujung tersendiri.
+    Kembalikan [(indeks vertex, [indeks jalur dari ujung ke badan])].
+    """
+    nb = [[] for _ in V]
+    for e in body.data.edges:
+        a, b = e.vertices
+        d = float(np.linalg.norm(V[a] - V[b]))
+        nb[a].append((b, d))
+        nb[b].append((a, d))
+    dist, prev = np.full(len(V), np.inf), np.full(len(V), -1)
+    dist[src] = 0
+    heap = [(0.0, int(i)) for i in src]
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > dist[i]:
+            continue
+        for j, w in nb[i]:
+            if d + w < dist[j]:
+                dist[j], prev[j] = d + w, i
+                heapq.heappush(heap, (d + w, j))
+    tips, covered = [], np.zeros(len(V), bool)
+    for i in np.argsort(-np.where(np.isfinite(dist), dist, -1)):
+        if covered[i] or not 0 < dist[i] < np.inf:
+            continue
+        # Bola permukaan radius 0,08H: bila ada tetangga yang lebih jauh, ini bukan ujung.
+        ball, stack, is_tip = {int(i): 0.0}, [(0.0, int(i))], True
+        while stack:
+            d, a = heapq.heappop(stack)
+            if d > ball[a]:
+                continue
+            if dist[a] > dist[i]:
+                is_tip = False
+                break
+            for j, w in nb[a]:
+                if d + w < min(ball.get(j, np.inf), 0.08 * H):
+                    ball[j] = d + w
+                    heapq.heappush(stack, (d + w, j))
+        if not is_tip:
+            continue
+        covered[list(ball)] = True
+        path = [int(i)]
+        while prev[path[-1]] >= 0:
+            path.append(int(prev[path[-1]]))
+        tips.append((int(i), path))
+    return tips
 
 
 def estimate_markers():
@@ -211,8 +265,13 @@ def estimate_markers():
     track = {"l": [], "r": []}
     top_search = (neck - 0.12 * H) if neck else 0.65 * H
     if start is not None:
+        # Tanpa titik yang jauh di belakang kaki: jubah tidak ikut menyatukan kedua kaki.
+        shin = slice_pts(max(start, 0.12 * H))
+        shin = shin[np.abs(shin[:, 0]) < 0.25 * H]
+        leg_y = float(np.median(shin[:, 1])) if len(shin) else 0.0
         for z in np.arange(start, top_search, 0.01 * H):
-            cs = clusters_1d(slice_pts(z))
+            g = slice_pts(z)
+            cs = clusters_1d(g[g[:, 1] < leg_y + 0.03 * H])
             if not cs:
                 continue
             gl, gr = nearest_cluster(cs, cur["l"]), nearest_cluster(cs, cur["r"])
@@ -245,23 +304,30 @@ def estimate_markers():
         kx = tr[int(np.argmin([abs(t[0] - kz) for t in tr]))][1] if tr else sign * 0.08 * H
         m[f"knee_{s}"] = [kx, kz]
 
-    # Lengan: titik terjauh dari bahu di sisi badan, dibatasi panjang lengan wajar (~1.2x panjang badan).
+    # Lengan: ujung permukaan di tiap sisi yang jaraknya dari bahu paling mendekati panjang lengan wajar.
     waist_g = center_cluster(crotch + 0.35 * torso)
     waist_half = np.abs(waist_g[:, 0]).max() if waist_g is not None else 0.1 * H
     sh_z = neck - 0.10 * torso
     sh_x = max(min(width_at(crotch + 0.72 * torso) / 2, waist_half * 1.6) * 0.85, 0.06 * H)
-    max_len = 1.25 * torso
+    chest = np.where((np.abs(V[:, 0]) < 0.03 * H) & (V[:, 2] > crotch + 0.6 * torso) & (V[:, 2] < neck))[0]
+    tips = limb_tips(chest)
     for s, sign in (("l", 1), ("r", -1)):
         sh = np.array([sign * sh_x, sh_z])
-        mask = (sign * V[:, 0] > waist_half * 1.08) & (V[:, 2] > crotch - 0.35 * torso) & (V[:, 2] < neck)
-        pts = V[mask][:, [0, 2]]
-        d = np.linalg.norm(pts - sh, axis=1) if len(pts) else np.array([])
-        pts, d = (pts[d <= max_len], d[d <= max_len]) if len(d) else (pts, d)
-        if len(pts) < 30:
-            warn(f"Lengan {'kiri' if s == 'l' else 'kanan'} menempel ke badan — periksa penanda")
+        best = None
+        for i, path in tips:
+            P2 = V[path][:, [0, 2]]
+            reach = np.linalg.norm(P2[0] - sh)
+            # Jalur lengan keluar lewat bahu; jalur kepala naik lewat leher, jalur kaki turun lewat selangkangan.
+            via_side = (sign * P2[:, 0] > sh_x) & (P2[:, 1] < neck) & (P2[:, 1] > crotch)
+            if sign * P2[0, 0] < sh_x or not via_side.any() or not 0.5 * torso < reach < 1.6 * torso:
+                continue
+            if best is None or abs(reach - torso) < abs(best[0] - torso):
+                best = (reach, P2[0])
+        if best is None:
+            warn(f"Tangan {'kiri' if s == 'l' else 'kanan'} tidak terdeteksi (menempel ke badan?) — periksa penanda")
             tip = np.array([sign * (sh_x + 0.06 * H), crotch])
         else:
-            tip = pts[np.argmax(d)]
+            tip = best[1]
         vec = tip - sh
         m[f"elbow_{s}"] = (sh + vec * 0.47).tolist()
         m[f"wrist_{s}"] = (sh + vec * 0.85).tolist()

@@ -4,6 +4,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import time
 from pathlib import Path
 
@@ -335,6 +336,23 @@ class RigBody(BaseModel):
     rig_type: str = Field("humanoid", pattern="^(humanoid|quadruped)$")
 
 
+def _marker_problem(m: dict[str, list[float]], height: float) -> str | None:
+    """Penanda humanoid yang mustahil membuat anggota badan tidak bisa menekuk; tolak dengan pesan yang jelas."""
+    chin, groin = m["chin"][1], m["groin"][1]
+    if chin - groin < 0.1 * height:
+        return "Dagu harus jauh di atas selangkangan."
+    for side, label in (("l", "kiri"), ("r", "kanan")):
+        knee = m[f"knee_{side}"][1]
+        if not 0.08 * height < knee < 0.95 * groin:
+            return f"Lutut {label} harus di antara telapak kaki dan selangkangan (sekarang {knee:.2f} m dari lantai)."
+        if math.dist(m[f"elbow_{side}"], m[f"wrist_{side}"]) < 0.03 * height:
+            return f"Siku dan pergelangan {label} terlalu berdekatan."
+    for part, label in (("elbow", "Siku"), ("knee", "Lutut")):
+        if m[f"{part}_l"][0] <= m[f"{part}_r"][0]:
+            return f"{label} kiri dan kanan tertukar (sisi kiri karakter ada di kanan gambar)."
+    return None
+
+
 @app.post("/api/assets/{aid}/rig", dependencies=[Depends(require_auth)])
 def rig(aid: str, body: RigBody):
     a = _asset_or_404(aid)
@@ -345,6 +363,8 @@ def rig(aid: str, body: RigBody):
     missing = [k for k in keys if k not in body.markers or len(body.markers[k]) != 2]
     if missing:
         raise HTTPException(400, f"Penanda belum lengkap: {', '.join(missing)}")
+    if not quad and (problem := _marker_problem(body.markers, body.height)):
+        raise HTTPException(400, problem)
     anims = [x for x in body.animations if x in allowed] or list(allowed)
     job = store.create_job(aid, "rig", {"markers": {k: body.markers[k] for k in keys}, "height": body.height,
                                         "animations": anims, "rig_type": body.rig_type})

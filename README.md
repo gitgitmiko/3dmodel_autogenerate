@@ -90,9 +90,11 @@ Bila sesi Flow kedaluwarsa, job gagal dengan pesan berisi perintah login ulang
 ### Rigging: kenapa ada penanda?
 
 Seperti Meshy/Mixamo, posisi sendi ditebak otomatis dari irisan mesh (kaki dilacak dari lantai sampai
-menyatu di selangkangan, leher = bagian tersempit, tangan = titik lengan terjauh), tapi karakter hasil AI
+menyatu di selangkangan, leher = bagian tersempit, tangan = ujung permukaan terjauh bila diukur menyusuri
+mesh dari dada, sehingga paha, tas, dan ujung jubah tidak dikira tangan), tapi karakter hasil AI
 sering punya aksesori (ekor, senjata, jubah) yang mengecoh. Karena itu pengguna bisa menggeser 8 penanda
-(dagu, selangkangan, siku, pergelangan, lutut) di tampak depan sebelum rig dibuat. Kedalaman tiap sendi
+(dagu, selangkangan, siku, pergelangan, lutut) di tampak depan sebelum rig dibuat. Penanda yang mustahil
+(mis. lutut di telapak kaki) ditolak dengan pesan yang jelas. Kedalaman tiap sendi
 dihitung otomatis dari penampang mesh.
 
 Perlakuan khusus mesh hasil AI:

@@ -82,6 +82,7 @@ Job kinds: `text_to_image` → `image_to_3d` → `rig_prepare` → `rig`, plus `
 
 ## Cara menguji
 
+- Uji cepat validasi penanda rig: `.venv/bin/python scripts/test_markers.py`
 - Uji cepat penyelarasan foto & potongan sheet (tanpa model): `.venv/bin/python scripts/test_texture.py`
 - Tes engine cepat: `.venv/bin/python -m engine.image_to_3d gambar.png out/`
 - Render pratinjau (verifikasi visual — **selalu lihat hasil render, jangan hanya percaya exit code**):
