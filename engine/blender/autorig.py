@@ -37,6 +37,7 @@ HEIGHT = float(argv[3]) if len(argv) > 3 and argv[3] else 1.75
 MARKERS_FILE = argv[4] if len(argv) > 4 and argv[4] else None
 ANIMS = argv[5].split(",") if len(argv) > 5 and argv[5] else ["idle", "walk", "run", "wave", "jump"]
 CUSTOM_ANIMS = [x for x in argv[6].split(",") if x] if len(argv) > 6 and argv[6] else []  # .fbx / .bvh
+ANIM_LIBRARY = Path(__file__).resolve().parent.parent / "anims"  # klip CC0; mengalahkan animasi prosedural bernama sama
 FPS = 30
 MARKER_KEYS = ["chin", "groin", "elbow_l", "elbow_r", "wrist_l", "wrist_r", "knee_l", "knee_r"]
 OUT.mkdir(parents=True, exist_ok=True)
@@ -545,6 +546,116 @@ if len(missing):
             vg.add([int(vi)], float(wt), "REPLACE")
 report["unweighted_fixed"] = int(len(missing))
 
+# ---------------------------------------------------------------- 6b. pisahkan lengan yang menempel
+def split_arm(name):
+    """Potong sambungan lengan dengan badan/jubah/ekor di luar area bahu, tutup lubangnya, dan pisahkan bobotnya.
+
+    Mesh hasil rekonstruksi sering menyatukan tangan dengan pinggul atau jubah, sehingga kulit tertarik saat
+    lengan bergerak. Kembalikan jumlah edge yang dipotong.
+    """
+    global V
+    arm_bones = [f"{name}Arm", f"{name}ForeArm", f"{name}Hand"]
+    arm_idx = {body.vertex_groups[n].index for n in arm_bones if n in body.vertex_groups}
+    D = np.stack([seg_dist(V, *segs[n]) for n in arm_bones], axis=1)
+    share = np.array([sum(g.weight for g in v.groups if g.group in arm_idx) for v in body.data.vertices])
+    own = share > 0.5
+    if own.sum() < 30:
+        return 0
+    # Yang jauh dari tulang lengan (ujung jubah, ekor yang dipegang) bukan lengan walau bobotnya terbesar di sana.
+    own &= D.min(1) < 3.0 * np.median(D.min(1)[own])
+    # 0 di bahu (tetap menyatu & berbaur) -> 1 mulai tengah lengan atas (benar-benar terpisah).
+    h, t = segs[arm_bones[0]]
+    along = ((V - h) @ (t - h)) / ((t - h) @ (t - h))
+    free = np.where(D.argmin(1) > 0, 1.0, np.clip((along - 0.2) / 0.3, 0, 1))
+
+    # Rapikan label: serpihan kecil ikut sisi di sekelilingnya, dan lengan harus satu bagian utuh sampai bahu.
+    edges = np.array([e.vertices[:] for e in body.data.edges])
+
+    def parts(mask):
+        label = np.where(mask, np.arange(len(V)), -1)
+        e = edges[mask[edges].all(1)]
+        while len(e):
+            low = np.minimum(label[e[:, 0]], label[e[:, 1]])
+            before = label.copy()
+            np.minimum.at(label, e[:, 0], low)
+            np.minimum.at(label, e[:, 1], low)
+            label[mask] = label[label[mask]]
+            if (label == before).all():
+                break
+        ids, n = np.unique(label[mask], return_counts=True)
+        return [(label == i) for i in ids[np.argsort(-n)]]
+
+    own = parts(own)[0]
+    for piece in parts(~own)[1:]:
+        if piece.sum() < 0.1 * own.sum():
+            own |= piece
+    hand = D.argmin(1) == 2
+    if not (own & hand).any() or not (own & (free == 0)).any():
+        warn(f"Lengan {'kiri' if name == 'Left' else 'kanan'} tidak bisa dipisah dengan aman — periksa penanda siku")
+        return 0
+
+    hips = body.vertex_groups["Hips"]
+    for v in body.data.vertices:
+        i = v.index
+        if free[i] == 0 or not v.groups:
+            continue
+        for g in v.groups:
+            if (g.group in arm_idx) != own[i]:
+                g.weight *= 1 - free[i]
+        total = sum(g.weight for g in v.groups)
+        if total < 1e-3:
+            if own[i]:
+                body.vertex_groups[arm_bones[int(D[i].argmin())]].add([i], 1.0, "REPLACE")
+            else:
+                hips.add([i], 1.0, "REPLACE")
+        else:
+            for g in v.groups:
+                g.weight /= total
+
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.verts.ensure_lookup_table()
+    is_arm = {f: sum(own[v.index] for v in f.verts) * 2 > len(f.verts) for f in bm.faces}
+    cut = [e for e in bm.edges if len(e.link_faces) == 2
+           and is_arm[e.link_faces[0]] != is_arm[e.link_faces[1]]
+           and min(free[v.index] for v in e.verts) > 0.5]
+    if cut:
+        arm_group = {i: g for i, g in enumerate(own)}
+        layer = bm.verts.layers.deform.verify()
+        tag = bm.verts.layers.int.new("asal")
+        for v in bm.verts:
+            v[tag] = v.index
+        bmesh.ops.split_edges(bm, edges=cut)
+        # Vertex di garis potong kini dobel: tiap salinan ikut sisi face-nya.
+        bone_of = {i: body.vertex_groups[arm_bones[int(D[i].argmin())]].index
+                   for i in {v[tag] for v in bm.verts if v.is_boundary}}
+        for v in bm.verts:
+            if not v.is_boundary or free[v[tag]] <= 0.5:
+                continue
+            side = any(is_arm.get(f, False) for f in v.link_faces)
+            if side != arm_group[v[tag]]:
+                donor = next((o.other_vert(v) for o in v.link_edges
+                              if arm_group[o.other_vert(v)[tag]] == side), None)
+                w = dict(donor[layer].items()) if donor else {bone_of[v[tag]] if side else hips.index: 1.0}
+                v[layer].clear()
+                for k, x in w.items():
+                    v[layer][k] = x
+        edges = [e for e in bm.edges if e.is_boundary and all(free[v[tag]] > 0.4 for v in e.verts)]
+        filled = bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+        bmesh.ops.triangulate(bm, faces=filled["faces"])
+        bm.verts.layers.int.remove(tag)
+    bm.to_mesh(body.data)
+    bm.free()
+    body.data.update()
+    V = np.array([v.co[:] for v in body.data.vertices])
+    return len(cut)
+
+
+report["arm_split_edges"] = {n: split_arm(n) for n in ("Left", "Right")}
+body.data.validate()
+V = np.array([v.co[:] for v in body.data.vertices])
+print("[autorig] lengan dipisah:", report["arm_split_edges"])
+
 # ---------------------------------------------------------------- 7. animasi
 pb = rig.pose.bones
 for p in pb:
@@ -747,6 +858,8 @@ bpy.context.scene.render.fps = FPS  # sebelum impor BVH (use_fps_scale) agar dur
 hips_rest = arm_data.bones["Hips"].matrix_local.to_3x3()
 made = []
 for anim in ANIMS:
+    if (ANIM_LIBRARY / f"{anim}.fbx").exists():
+        continue  # di-retarget di bagian 7b
     if anim not in LIB:
         warn(f"Animasi tidak dikenal: {anim}")
         continue
@@ -791,7 +904,7 @@ def map_bone(src_name: str):
     return TARGET_LOWER.get(key) or ALIASES.get(key)
 
 
-def retarget(path: str, in_place: bool = True):
+def retarget(path: str, in_place: bool = True, name: str | None = None):
     scene = bpy.context.scene
     before = set(bpy.data.objects)
     if path.lower().endswith(".bvh"):
@@ -820,20 +933,27 @@ def retarget(path: str, in_place: bool = True):
     M = src.matrix_world.copy()
     M3 = M.to_3x3()
     src_rest_q = {s_: (M3 @ src.data.bones[s_].matrix_local.to_3x3()).to_quaternion() for s_ in mapping}
-    # Selaraskan arah istirahat: rig sumber biasanya pose T, rig kita pose A (atau sebaliknya).
-    align = {}
-    for t, s_ in inv.items():
-        sb, tb = src.data.bones[s_], arm_data.bones[t]
-        d_src = (M3 @ (sb.tail_local - sb.head_local)).normalized()
-        d_tgt = (tb.tail_local - tb.head_local).normalized()
-        align[t] = d_tgt.rotation_difference(d_src)
+    # Selaraskan arah istirahat lengan & kaki saja (pose T vs pose A). Badan, kepala, dan telapak sudah tegak di
+    # kedua rig; menyamakan arah tulangnya justru memiringkan badan karena ujung tulang panggul tiap rig berbeda.
+    align = {t: Quaternion() for t in inv}
+    for side in ("Left", "Right"):
+        for t, child in (("Arm", "ForeArm"), ("ForeArm", "Hand"), ("UpLeg", "Leg"), ("Leg", "Foot")):
+            t, child = side + t, side + child
+            if t not in inv:
+                continue
+            sb, tb = src.data.bones[inv[t]], arm_data.bones[t]
+            end = src.data.bones[inv[child]].head_local if child in inv else sb.tail_local
+            d_src = (M3 @ (end - sb.head_local)).normalized()
+            align[t] = (tb.tail_local - tb.head_local).normalized().rotation_difference(d_src)
+        if side + "Hand" in inv and side + "ForeArm" in inv:
+            align[side + "Hand"] = align[side + "ForeArm"]
     hb = src.data.bones[inv["Hips"]]
     src_hips_rest = M @ hb.head_local
     src_hip_h = max(src_hips_rest.z - min((M @ b.head_local).z for b in src.data.bones), 1e-4)
     tgt_hip_h = max(arm_data.bones["Hips"].head_local.z, 1e-4)
     scale = tgt_hip_h / src_hip_h
 
-    name = Path(path).stem[:40]
+    builtin, name = name, name or Path(path).stem[:40]
     act = bpy.data.actions.new("_retarget_tmp")
     act.use_fake_user = True
     rig.animation_data.action = act
@@ -867,7 +987,7 @@ def retarget(path: str, in_place: bool = True):
     bpy.data.actions.remove(act_src)
     existing = {a.name for a in bpy.data.actions if a is not act}
     base, i = name, 2
-    while name in existing or name in LIB:
+    while not builtin and (name in existing or name in LIB):
         name, i = f"{base}_{i}", i + 1
     act.name = name
     track = rig.animation_data.nla_tracks.new()
@@ -877,6 +997,11 @@ def retarget(path: str, in_place: bool = True):
     return {"name": name, "frames": n, "seconds": round(n / FPS, 2), "loop": True, "source": Path(path).name,
             "mapped_bones": len(mapping)}
 
+
+for anim in ANIMS:
+    if (ANIM_LIBRARY / f"{anim}.fbx").exists():
+        made.append(retarget(str(ANIM_LIBRARY / f"{anim}.fbx"), name=anim))
+made.sort(key=lambda m: ANIMS.index(m["name"]))
 
 for path in CUSTOM_ANIMS:
     try:

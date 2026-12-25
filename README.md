@@ -105,6 +105,16 @@ Perlakuan khusus mesh hasil AI:
 - bobot tulang kiri tidak boleh mempengaruhi sisi kanan (dan sebaliknya); vertex yang gagal di-skin
   diberi bobot dari tulang terdekat.
 
+### Animasi bawaan & lengan yang menempel
+
+`engine/anims/*.fbx` berisi 19 klip dari [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
+(CC0, bebas dipakai komersial), dibuat ulang dengan `scripts/make_anim_library.py`. Klip ini di-retarget otomatis dan
+mengalahkan animasi prosedural bernama sama; *wave, jump, cheer* masih prosedural.
+
+Mesh hasil rekonstruksi sering menyatukan lengan dengan pinggul, jubah, atau ekor. `split_arm()` memotong sambungan itu
+di luar area bahu, menutup lubangnya, dan memisahkan bobot tulangnya. Bila lengannya akan putus dari bahu, pemotongan
+dibatalkan dan muncul peringatan.
+
 ### Animasi dari file (retarget)
 
 Rig humanoid memakai nama tulang Mixamo, jadi animasi Mixamo (Download → FBX, *Without Skin*) dan BVH
@@ -112,7 +122,7 @@ Rig humanoid memakai nama tulang Mixamo, jadi animasi Mixamo (Download → FBX, 
 seperti `LeftUpperArm`/`LeftThigh`/`Pelvis`), lalu untuk tiap tulang dihitung rotasi dunia relatif terhadap
 pose istirahat sumber. Karena rig sumber umumnya pose T sedangkan rig kita pose A, arah istirahat tiap
 tulang diselaraskan dulu (`rotation_difference`), baru gerakan sumber diterapkan dan dikonversi ke rotasi
-lokal mengikuti hierarki. Root motion diskalakan menurut tinggi pinggul dan dibuat *in place*.
+lokal mengikuti hierarki. Hanya lengan & kaki yang diselaraskan; badan, kepala, dan telapak sudah tegak di kedua rig. Root motion diskalakan menurut tinggi pinggul dan dibuat *in place*.
 
 ### Remesh (`engine/blender/remesh.py`)
 

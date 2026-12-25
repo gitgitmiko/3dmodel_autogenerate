@@ -24,7 +24,9 @@ const QUAD_ANIMS = ["idle", "walk", "run", "jump"];
 const isQuad = (a) => (a.rig_prep?.rig_type || "humanoid") === "quadruped";
 const markerDefs = (a) => (isQuad(a) ? QUAD_MARKERS : MARKERS);
 const MIRROR = { elbow_l: "elbow_r", elbow_r: "elbow_l", wrist_l: "wrist_r", wrist_r: "wrist_l", knee_l: "knee_r", knee_r: "knee_l" };
-const ANIM_LABEL = { idle: "Diam (idle)", walk: "Jalan", run: "Lari", wave: "Melambai", jump: "Lompat", dance: "Joget", attack: "Menyerang", sit: "Duduk", cheer: "Sorak" };
+const ANIM_LABEL = { idle: "Diam (idle)", walk: "Jalan", run: "Lari", wave: "Melambai", jump: "Lompat", dance: "Joget", attack: "Menyerang", sit: "Duduk", cheer: "Sorak",
+  sprint: "Lari kencang", talk: "Mengobrol", sit_talk: "Mengobrol sambil duduk", fold_arms: "Lipat tangan", nod: "Mengangguk", crouch: "Jalan jongkok",
+  roll: "Berguling", pickup: "Mengambil barang", throw: "Melempar", sword: "Ayunan pedang", swim: "Berenang", death: "Jatuh", zombie: "Jalan zombie" };
 const VIEWS = [
   { k: "back", label: "Belakang" },
   { k: "left", label: "Samping kiri" },
