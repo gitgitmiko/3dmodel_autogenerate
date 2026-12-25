@@ -109,9 +109,10 @@ def _bbox(m: np.ndarray):
 def _fit_view(sil: np.ndarray, alpha: np.ndarray):
     """Cari skala & geser (dalam satuan uv) yang memetakan siluet mesh ke siluet gambar.
 
-    Foto belakang/samping dari pengguna tidak dibingkai persis seperti gambar depan, jadi uv proyeksi
-    dikoreksi: uv_gambar = s * (uv_mesh - c_mesh) + c_gambar. Skala awal dari tinggi bbox (lebar berubah
-    menurut pose lengan), lalu disempurnakan dengan pencarian kisi kecil yang memaksimalkan IoU.
+    Mesh TripoSR 5-8% lebih kecil daripada gambar depannya, dan foto belakang/samping dari pengguna tidak
+    dibingkai persis seperti gambar depan, jadi uv proyeksi semua tampak dikoreksi:
+    uv_gambar = s * (uv_mesh - c_mesh) + c_gambar. Skala awal dari tinggi bbox (lebar berubah menurut pose
+    lengan), lalu disempurnakan dengan pencarian kisi kecil yang memaksimalkan IoU.
     """
     from scipy import ndimage
 
@@ -141,6 +142,29 @@ def _fit_view(sil: np.ndarray, alpha: np.ndarray):
     return score, (float(s), cm, ca + np.array([dx, dy]))
 
 
+def _match_rows(u: np.ndarray, v: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Regangkan u per baris agar tepi siluet mesh jatuh di tepi siluet foto samping.
+
+    Kedalaman mesh TripoSR hanya tebakan, jadi satu skala tidak cukup: tanpa ini wajah di foto samping
+    tergambar di pipi (mata ganda).
+    """
+    from scipy import ndimage
+
+    R = alpha.shape[0]
+    row = np.clip((v * R).astype(int), 0, R - 1)
+    m0, m1 = np.full(R, np.inf), np.full(R, -np.inf)
+    np.minimum.at(m0, row, u)
+    np.maximum.at(m1, row, u)
+    a0, a1 = alpha.argmax(1) / R, 1 - alpha[:, ::-1].argmax(1) / R
+    ok = alpha.any(1) & (m1 - m0 > 2 / R)
+    if not ok.any():
+        return u
+    r = np.arange(R)
+    edges = (ndimage.gaussian_filter1d(np.interp(r, r[ok], e[ok]), 2) for e in (m0, m1, a0, a1))
+    m0, m1, a0, a1 = (np.interp(v * R - 0.5, r, e) for e in edges)
+    return a0 + (u - m0) / (m1 - m0) * (a1 - a0)
+
+
 def _view_weights(pos: np.ndarray, normals: np.ndarray, image_rgba: Image.Image, view: str):
     """Hitung (warna, bobot, info) proyeksi satu gambar ke texel."""
     from scipy import ndimage
@@ -161,18 +185,15 @@ def _view_weights(pos: np.ndarray, normals: np.ndarray, image_rgba: Image.Image,
     sil = ndimage.binary_fill_holes(ndimage.binary_closing(sil, iterations=2))
     alpha_small = np.asarray(image_rgba.convert("RGBA").resize((R, R)))[:, :, 3] > 127
 
-    if view == "front":  # gambar depan = masukan model, kamera tepat sama
-        score, xf = _iou(sil, alpha_small), None
-    else:
-        score, xf = _fit_view(sil, alpha_small)
+    score, (s, cm, ca) = _fit_view(sil, alpha_small)
     info = {"iou": round(score, 3)}
     if score < 0.6:
         info["used"] = False
         return None, None, info
-    if xf is not None:
-        s, cm, ca = xf
-        u, v = s * (u - cm[0]) + ca[0], s * (v - cm[1]) + ca[1]
-        info["scale"] = round(s, 3)
+    u, v = s * (u - cm[0]) + ca[0], s * (v - cm[1]) + ca[1]
+    info["scale"] = round(s, 3)
+    if view in ("left", "right"):
+        u = _match_rows(u, v, alpha_small)
 
     c = _camera(view)[0]
     vd = c[None] - pos
@@ -255,7 +276,7 @@ def bake_texture(mesh: trimesh.Trimesh, model, scene_code: torch.Tensor, tex_res
     """mesh harus masih di sistem koordinat TripoSR (sebelum diputar/diskalakan).
 
     views: {"front"|"back"|"left"|"right": gambar RGBA persegi tanpa background}. "front" harus gambar
-    yang sama persis dengan masukan model; yang lain diselaraskan otomatis lewat siluet.
+    yang sama dengan masukan model. Semua tampak diselaraskan otomatis lewat siluet.
     """
     t = time.time()
     normals = np.asarray(mesh.vertex_normals)
@@ -273,7 +294,9 @@ def bake_texture(mesh: trimesh.Trimesh, model, scene_code: torch.Tensor, tex_res
     colors = col.clamp(0, 1).cpu().numpy()
     info = {"projected": False}
     if views:
-        face_normals = trimesh.Trimesh(vertices=verts, faces=faces, process=False).face_normals
+        # Rata-rata normal vertex, bukan normal face datar: batas antar foto jadi halus, tidak bergerigi.
+        face_normals = normals[vmapping][faces].mean(1)
+        face_normals /= np.linalg.norm(face_normals, axis=1, keepdims=True) + 1e-9
         colors, info = project_views(colors, pos[mask], face_normals[fid[mask]].astype(np.float32), views)
     img = np.zeros((tex_res, tex_res, 3), dtype=np.float32)
     img[mask] = colors

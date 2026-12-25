@@ -52,7 +52,7 @@ def run_image_to_3d(job: dict):
         target_faces=int(p.get("target_faces", 60000)),
         remove_bg=bool(p.get("remove_bg", True)),
         foreground_ratio=float(p.get("foreground_ratio", 0.85)),
-        smooth_iters=int(p.get("smooth_iters", 5)),
+        smooth_iters=int(p.get("smooth_iters", 15)),
         texture_res=int(p.get("texture_res", 1024)),
         extra_views=_extra_views(d, (store.get_asset(aid)["stats"] or {}).get("side_assignment")),
     )

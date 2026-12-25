@@ -29,7 +29,7 @@ STYLES = {
     "realistic": "realistic 3D render, physically based materials, detailed textures",
     "lowpoly": "low poly 3D render, flat shaded facets, simple colors, game asset",
     "chibi": "cute chibi 3D figure, big head, small body, vinyl toy look",
-    "anime": "anime style 3D figure, cel-shaded look, clean colors",
+    "anime": "anime character as a 3D rendered PVC figurine, soft 3D shading and volume, no outlines, no line art",
 }
 
 

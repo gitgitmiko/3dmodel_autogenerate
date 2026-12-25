@@ -47,8 +47,9 @@ rigging + 5 animasi ±3–5 detik. Model TripoSR dilepas dari RAM setelah 15 men
    langsung ke medan warna TripoSR (jauh lebih rapat daripada vertex color).
 3. **Proyeksi gambar asli**: kamera input TripoSR diketahui (sumbu +X, jarak 1,9, FOV 40°), jadi texel
    yang menghadap kamera dan tidak terhalang (uji depth buffer) diganti warna dari gambar asli resolusi
-   penuh, dengan transisi halus ke warna NeRF di sisi samping/belakang. Dilewati otomatis bila siluet
-   mesh tidak cocok dengan gambar (IoU < 0,6).
+   penuh, dengan transisi halus ke warna NeRF di sisi samping/belakang. Mesh TripoSR 5–8% lebih kecil dari
+   gambarnya, jadi skala & geser dicocokkan dulu lewat siluet (tanpa ini mata tergambar di dahi). Dilewati
+   otomatis bila siluet mesh tidak cocok dengan gambar (IoU < 0,6).
 4. Texel kosong diisi warna tetangga terdekat agar tidak ada garis di sambungan UV.
 
 Tanpa foto tambahan, sisi belakang/samping memakai warna tebakan NeRF (buram).
@@ -59,7 +60,8 @@ Foto tambahan memakai kamera virtual yang diputar mengelilingi sumbu vertikal (k
 kanan 270°; "kiri" = difoto dari sisi kiri karakter). Karena framing foto pengguna tidak sama persis
 dengan gambar depan, siluet mesh dari kamera itu dicocokkan ke alpha foto (skala dari tinggi bbox, lalu
 pencarian kisi skala ±8% & geser ±3% yang memaksimalkan IoU). Foto dengan IoU < 0,6 dilewati dan
-ditandai "dilewati" di UI. Setiap texel memakai foto yang paling tegak lurus terhadap permukaannya
+ditandai "dilewati" di UI. Foto samping juga diregangkan per baris mengikuti tepi siluet mesh, karena
+kedalaman TripoSR hanya tebakan (tanpa ini muncul mata ganda di pipi). Setiap texel memakai foto yang paling tegak lurus terhadap permukaannya
 (bobot^4 agar sambungan tidak lebar), sisanya warna NeRF.
 
 Geometri tetap dari gambar depan saja (TripoSR model satu-gambar), jadi foto samping/belakang
@@ -74,7 +76,7 @@ Tanpa tekstur (opsi "Vertex color"), warna vertex dikonversi sRGB→linear agar 
 2. Mode **turnaround** (default): satu gambar 16:9 berisi 4 tampak berjajar (depan, samping, belakang,
    samping). Karena dibuat dalam satu gambar, desainnya konsisten antar tampak. Gambar dipotong per figur
    (rembg + komponen terhubung); figur 1 = depan (masukan TripoSR), figur 3 = belakang, figur 2 & 4 =
-   samping. Model gambar sering tertukar kiri/kanan, jadi saat bake kedua penempatan dicoba dan dipilih
+   samping. Bagian badan pucat yang ikut terhapus rembg dipulihkan dari warna sheet. Model gambar sering tertukar kiri/kanan, jadi saat bake kedua penempatan dicoba dan dipilih
    yang siluetnya paling cocok dengan mesh.
 3. gflow mengendalikan Chrome sungguhan pada akun Google server (Xvfb `:99`, mode `classic` agar memakai
    kuota gambar harian paket, bukan kuota agen). Profil Chrome dipakai bersama otomasi lain, jadi semua

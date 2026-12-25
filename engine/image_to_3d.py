@@ -40,7 +40,7 @@ class ImageTo3DOptions:
     target_faces: int = 60000      # 0 = tanpa decimation
     remove_bg: bool = True
     foreground_ratio: float = 0.85
-    smooth_iters: int = 5          # Taubin smoothing, 0 = mati
+    smooth_iters: int = 15         # Taubin smoothing, 0 = mati
     height_m: float = 1.0          # tinggi akhir model (meter); rigging menskalakan ulang sendiri
     texture_res: int = 1024        # 0 = vertex color saja; 1024/2048 = bake tekstur UV
     project_image: bool = True     # tempel gambar asli ke sisi depan tekstur (lebih tajam)

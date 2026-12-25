@@ -49,6 +49,10 @@ Job kinds: `text_to_image` → `image_to_3d` → `rig_prepare` → `rig`, plus `
   di Xvfb `:99`). Gambar Flow tidak memakai kredit Veo; kuota gambar harian paket besar (±1.000/hari).
 - **Selalu**: `DISPLAY=:99`, `GFLOW_CLI_UI_MODE=classic` (mode agen memakai kuota kecil), dan bungkus dengan
   `flock -w 1800 /tmp/gflow-profile.lock` — profil Chrome dipakai bersama whatif-automation & otomasi lain.
+- Versi 0.122.0 (fork `gitgitmiko/gflow-cli`). `~/.local/share/gflow-cli/.env` memaksa Chrome berjendela
+  (`GFLOW_CLI_TRANSPORT=ui_automation`, `GFLOW_CLI_BROWSER_VISIBILITY=headed`) untuk semua otomasi; bawaan tanpa
+  jendela ditolak Google. Bila muncul `PUBLIC_ERROR_UNUSUAL_ACTIVITY`: **berhenti 30–60 menit**, jangan ulang-ulang.
+  "no ogiZ0b image result" = gambar jadi tapi gflow ketinggalan versi. Cadangan versi lama: `~/gflow-cadangan`.
 - `gflow image i2i` **tidak didukung** di frontend Flow baru untuk akun ini → tampak tambahan dibuat lewat
   satu gambar **turnaround 4 tampak** (16:9) lalu dipotong (`engine/sheet.py`).
 - `gflow auth status` bisa keliru melapor "not signed in to Flow" padahal `t2i` berhasil; uji dengan generate.
@@ -70,12 +74,15 @@ Job kinds: `text_to_image` → `image_to_3d` → `rig_prepare` → `rig`, plus `
   deteksi pulau, skinning, atau voxel remesh.
 - QuadriFlow di Blender 5.2 menolak keluaran voxel remesh mentah → beri smooth ringan 2 iterasi dulu.
 - `to_track_quat("-Z", "Y")` untuk kamera (bukan `"Z"` sebagai up — membuat kamera terguling).
+- Mesh TripoSR 5–8% lebih kecil dari gambar inputnya, dan kedalamannya meleset → foto wajib diselaraskan lewat
+  siluet (`_fit_view`, `_match_rows`); menaikkan batas IoU justru membuat sisi samping kotor.
 - Blender butuh path output absolut untuk render.
 - Hewan: kepala = ujung badan yang lebih **gemuk** (ekor sering lebih tinggi dari kepala).
 - Kaki/paha humanoid yang menempel dipotong di garis tengah di bawah selangkangan agar bisa melangkah.
 
 ## Cara menguji
 
+- Uji cepat penyelarasan foto & potongan sheet (tanpa model): `.venv/bin/python scripts/test_texture.py`
 - Tes engine cepat: `.venv/bin/python -m engine.image_to_3d gambar.png out/`
 - Render pratinjau (verifikasi visual — **selalu lihat hasil render, jangan hanya percaya exit code**):
   `blender -b --factory-startup -P engine/blender/render_preview.py -- model.glb out.png --views front,side,back,left,right,34 [--anim walk --frame 8] [--joints] [--wire]`

@@ -6,6 +6,22 @@ import numpy as np
 from PIL import Image
 
 
+def _restore_holes(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Kembalikan bagian badan berwarna pucat (dada/perut krem) yang ikut dihapus rembg.
+
+    Latar sheet putih polos, jadi piksel yang jelas berwarna pasti bagian figur. Piksel netral (bayangan,
+    putih) hanya dipulihkan di lubang tertutup; celah asli (lengan-badan) tetap berlubang.
+    """
+    from scipy import ndimage
+
+    solid = alpha > 200
+    lo = rgb.min(2)
+    colored = rgb.max(2).astype(int) - lo > 30
+    hole = ~solid & (colored | (ndimage.binary_fill_holes(solid) & ((lo < 235) | (alpha > 50))))
+    hole = ndimage.binary_opening(hole, iterations=2)  # abaikan garis tipis tepi antialias
+    return np.where(hole, 255, alpha).astype(np.uint8)
+
+
 def split_turnaround(image: Image.Image, expected: int = 4, session=None) -> list[Image.Image]:
     """Kembalikan daftar figur RGBA persegi (latar transparan), urut kiri -> kanan.
 
@@ -16,7 +32,12 @@ def split_turnaround(image: Image.Image, expected: int = 4, session=None) -> lis
     from scipy import ndimage
 
     rgba = rembg.remove(image.convert("RGB"), session=session)
-    a = np.asarray(rgba)[:, :, 3] > 100
+    arr = np.asarray(rgba).copy()
+    src = np.asarray(image.convert("RGB"))
+    alpha = _restore_holes(src, arr[:, :, 3])
+    arr[alpha != arr[:, :, 3], :3] = src[alpha != arr[:, :, 3]]
+    arr[:, :, 3] = alpha
+    a = alpha > 100
     H, W = a.shape
     # Dilasi vertikal kuat (menyatukan bagian satu figur), horizontal lemah (agar figur bertetangga tidak menyatu).
     grown = ndimage.binary_dilation(a, structure=np.ones((max(3, H // 25), max(3, W // 200)), bool))
@@ -32,7 +53,6 @@ def split_turnaround(image: Image.Image, expected: int = 4, session=None) -> lis
     figs.sort(key=lambda f: (f[0] + f[1]) / 2)
 
     out = []
-    arr = np.asarray(rgba).copy()
     for x0, x1, y0, y1, lab in figs:
         crop = arr[y0:y1 + 1, x0:x1 + 1].copy()
         crop[~(labels[y0:y1 + 1, x0:x1 + 1] == lab), 3] = 0  # buang bagian figur tetangga
