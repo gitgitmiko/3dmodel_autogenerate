@@ -77,6 +77,9 @@ Job kinds: `text_to_image` → `image_to_3d` → `rig_prepare` → `rig`, plus `
 - Mesh TripoSR 5–8% lebih kecil dari gambar inputnya, dan kedalamannya meleset → foto wajib diselaraskan lewat
   siluet (`_fit_view`, `_match_rows`); menaikkan batas IoU justru membuat sisi samping kotor.
 - Blender butuh path output absolut untuk render.
+- Kedalaman sendi kaki harus menelusuri penampang kaki (`leg_depths`), bukan `depth_at`: jubah di belakang membuat lutut
+  meleset dan kaki tampak menekuk di semua animasi.
+- Klip Mixamo disimpan di `data/mixamo/` saja; **jangan commit** (lisensi melarang penyebaran file mentah, repo publik).
 - Hewan: kepala = ujung badan yang lebih **gemuk** (ekor sering lebih tinggi dari kepala).
 - Kaki/paha humanoid yang menempel dipotong di garis tengah di bawah selangkangan agar bisa melangkah.
 

@@ -392,6 +392,21 @@ def J(x, z, r=0.035):
     return Vector((x, depth_at(x, z, r), z))
 
 
+def leg_depths(x, zs):
+    """Kedalaman pusat kaki di ketinggian zs (menaik), menelusuri penampang dari betis supaya jubah/ekor diabaikan."""
+    out, prev = [], None
+    for z in zs:
+        p = slice_pts(z, 0.01)
+        y = np.sort(p[np.abs(p[:, 0] - x) < 0.05 * H][:, 1])
+        groups = [g for g in np.split(y, np.where(np.diff(y) > 0.015 * H)[0] + 1) if len(g) >= 3]
+        if groups:
+            mids = [(g[0] + g[-1]) / 2 for g in groups]
+            # Betis: kelompok paling depan (jubah selalu di belakang); di atasnya: yang terdekat dengan sebelumnya.
+            prev = mids[0] if prev is None else min(mids, key=lambda m: abs(m - prev))
+        out.append(prev)
+    return out
+
+
 chest_half = width_at(spine_z[2]) / 2 or 0.12 * H
 arms, legs = {}, {}
 for s, sign in (("l", 1), ("r", -1)):
@@ -410,14 +425,21 @@ for s, sign in (("l", 1), ("r", -1)):
     ankle_z = 0.055 * H
     ankle_x = kn[0] + (kn[0] - hip_x) * ((kn[1] - ankle_z) / max(hip_z - kn[1], 1e-3)) * 0.3
     ankle = J(ankle_x, ankle_z, 0.03)
+    hip = Vector((hip_x, cy, hip_z))
+    knee = J(*kn)
+    shin_z = min(0.1 * H, (kn[1] + ankle_z) / 2)  # di atas sepatu; ujung sepatu menarik mata kaki ke depan
+    steps = np.linspace(shin_z, 0.9 * groin_z, 12)
+    depths = leg_depths(kn[0], steps)
+    if None not in depths:
+        ankle.y, hip.y = depths[0], depths[-1]
+        knee.y = float(np.interp(kn[1], steps, depths))
     foot = V[(V[:, 2] < 0.05 * H) & (np.abs(V[:, 0] - ankle_x) < 0.07 * H)]
     toe_y = float(foot[:, 1].min()) if len(foot) else ankle.y - 0.1 * H
     toe_end = Vector((ankle_x, toe_y, 0.02 * H))
     toe = ankle.lerp(toe_end, 0.65)
     toe.z = 0.025 * H
-    knee = J(*kn)
     knee.y -= 0.01 * H  # sedikit ke depan agar lutut menekuk ke arah yang benar
-    legs[s] = {"hip": Vector((hip_x, cy, hip_z)), "knee": knee, "ankle": ankle, "toe": toe, "toe_end": toe_end}
+    legs[s] = {"hip": hip, "knee": knee, "ankle": ankle, "toe": toe, "toe_end": toe_end}
 for s in arms:
     arms[s]["elbow"].y += 0.01 * H  # siku sedikit ke belakang
 

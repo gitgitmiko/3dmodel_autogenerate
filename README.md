@@ -124,6 +124,13 @@ pose istirahat sumber. Karena rig sumber umumnya pose T sedangkan rig kita pose 
 tulang diselaraskan dulu (`rotation_difference`), baru gerakan sumber diterapkan dan dikonversi ke rotasi
 lokal mengikuti hierarki. Hanya lengan & kaki yang diselaraskan; badan, kepala, dan telapak sudah tegak di kedua rig. Root motion diskalakan menurut tinggi pinggul dan dibuat *in place*.
 
+### Pustaka Mixamo
+
+Taruh file Mixamo (FBX, *Without Skin*, 30 fps) di `data/mixamo/`; langsung muncul di kartu **Pustaka Mixamo** pada halaman
+rig: cari, centang, pasang. Klip pilihan disalin ke aset itu lalu rig dibuat ulang (maks. 60 per karakter).
+File mentah Mixamo tidak boleh disebarkan, jadi jangan di-commit (`data/` sudah di-gitignore, repo ini publik).
+Uji: `.venv/bin/python scripts/test_mixamo_library.py`.
+
 ### Remesh (`engine/blender/remesh.py`)
 
 Vertex sambungan UV disatukan → voxel remesh (menjamin manifold) → smooth ringan 2 iterasi (pemeriksa
@@ -187,6 +194,8 @@ Semua endpoint (kecuali login) butuh cookie sesi.
 | POST | `/api/assets/{id}/rig/prepare` `{height, rig_type: humanoid\|quadruped}` | tebak penanda + render tampak depan |
 | POST | `/api/assets/{id}/rig` `{markers, height, animations, rig_type}` | buat rig + animasi |
 | POST/DELETE | `/api/assets/{id}/rig/animations` (multipart `files`) / `.../{nama}` | animasi Mixamo FBX / BVH |
+| GET | `/api/mixamo` | nama klip di pustaka Mixamo |
+| POST | `/api/assets/{id}/rig/animations/library` `{names}` | pasang klip pustaka ke aset |
 | POST | `/api/assets/{id}/remesh` `{mode: quad\|tri, target_faces, texture_res, apply}` · `/remesh/revert` | remesh |
 | GET | `/api/jobs/{id}`, `/api/queue` | status job / antrean |
 | GET | `/files/{id}/{path}?download=1` | unduh file hasil |

@@ -39,5 +39,8 @@ MODEL_IDLE_MINUTES = int(os.environ.get("MODEL_IDLE_MINUTES", "15"))
 ANIMATIONS = ["idle", "walk", "run", "wave", "jump", "dance", "attack", "sit", "cheer", "sprint", "talk", "sit_talk",
               "fold_arms", "nod", "crouch", "roll", "pickup", "throw", "sword", "swim", "death", "zombie"]
 CUSTOM_ANIM_EXT = (".fbx", ".bvh")
+# Klip Mixamo dari akun pemilik. Lisensinya melarang penyebaran file mentah: jangan pernah masuk git (repo publik).
+MIXAMO_DIR = DATA_DIR / "mixamo"
+MAX_CUSTOM_ANIMS = 60  # per aset; ±3 detik rig dan ±150 KB GLB per klip, batas job Blender 1200 detik
 MAX_ANIM_MB = int(os.environ.get("MAX_ANIM_MB", "30"))
 VIEWS = ["back", "left", "right"]  # foto tambahan opsional untuk tekstur multi-view

@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import math
+import shutil
 import time
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from . import store, worker
-from .config import (ANIMATIONS, CUSTOM_ANIM_EXT, MAX_ANIM_MB, APP_PASSWORD, COOKIE_SECURE, MAX_UPLOAD_MB, SECRET_KEY, SESSION_DAYS, VIEWS,
+from .config import (ANIMATIONS, CUSTOM_ANIM_EXT, MAX_ANIM_MB, MAX_CUSTOM_ANIMS, MIXAMO_DIR, APP_PASSWORD, COOKIE_SECURE, MAX_UPLOAD_MB, SECRET_KEY, SESSION_DAYS, VIEWS,
                      WEB_DIR)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -406,6 +407,36 @@ async def add_animations(aid: str, files: list[UploadFile] = File(...)):
     job = worker.requeue_rig(aid) if a["rig_status"] == "rigged" and not any(
         j["asset_id"] == aid for j in store.active_jobs()) else None
     return {"saved": saved, "job": job}
+
+
+@app.get("/api/mixamo", dependencies=[Depends(require_auth)])
+def mixamo_library():
+    return sorted((f.stem for f in MIXAMO_DIR.glob("*.fbx")), key=str.lower)
+
+
+class LibraryBody(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=MAX_CUSTOM_ANIMS)
+
+
+@app.post("/api/assets/{aid}/rig/animations/library", dependencies=[Depends(require_auth)])
+def add_library_animations(aid: str, body: LibraryBody):
+    """Salin klip pilihan dari pustaka Mixamo ke aset ini, lalu rig ulang bila sudah ada."""
+    a = _asset_or_404(aid)
+    if a["status"] != "ready":
+        raise HTTPException(409, "Model 3D belum selesai dibuat")
+    available = {f.stem: f for f in MIXAMO_DIR.glob("*.fbx")}  # hanya nama yang ada, jadi path dari klien tidak dipakai
+    if unknown := [n for n in body.names if n not in available]:
+        raise HTTPException(404, f"Tidak ada di pustaka: {', '.join(unknown)}")
+    cdir = worker.asset_dir(aid) / "rig" / "custom"
+    cdir.mkdir(parents=True, exist_ok=True)
+    files = {_safe_anim_name(n + ".fbx"): available[n] for n in body.names}
+    if len(files.keys() | {f.name for f in cdir.iterdir()}) > MAX_CUSTOM_ANIMS:
+        raise HTTPException(400, f"Maksimal {MAX_CUSTOM_ANIMS} animasi tambahan per karakter")
+    for name, src in files.items():
+        shutil.copyfile(src, cdir / name)
+    job = worker.requeue_rig(aid) if a["rig_status"] == "rigged" and not any(
+        j["asset_id"] == aid for j in store.active_jobs()) else None
+    return {"saved": sorted(files), "job": job}
 
 
 @app.delete("/api/assets/{aid}/rig/animations/{name}", dependencies=[Depends(require_auth)])

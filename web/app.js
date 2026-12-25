@@ -148,9 +148,41 @@ function customAnimCardHTML(a) {
     <p class="muted small">Mixamo: pilih animasi → Download → Format <b>FBX</b>, <b>Without Skin</b>, 30 fps. BVH (mis. CMU mocap) juga bisa. Gerakan di-retarget otomatis ke rig ini.</p>
     <div class="dl">${list.map((n) => `<div class="anim-file"><span>${esc(n)}</span><button class="btn ghost sm danger" data-del-anim="${esc(n)}">Hapus</button></div>`).join("")}</div>
     <label class="btn sm wide" style="margin-top:8px">＋ Unggah .fbx / .bvh<input type="file" id="animFiles" accept=".fbx,.bvh" multiple hidden></label>
-    <p class="error" id="animErr"></p></div>`;
+    <p class="error" id="animErr"></p></div>
+    <div class="card" id="mxCard" hidden><h3>Pustaka Mixamo</h3>
+      <input type="search" id="mxFind" placeholder="Cari animasi…" aria-label="Cari animasi Mixamo">
+      <div class="mx-list" id="mxList"></div>
+      <button class="btn sm wide" id="mxAdd" disabled>Pasang ke karakter</button>
+      <p class="error" id="mxErr"></p></div>`;
+}
+async function wireMixamo(a) {
+  const card = $("#mxCard");
+  if (!card) return;
+  const names = await api("api/mixamo").catch(() => []);
+  if (!names.length || !card.isConnected) return;
+  const have = new Set((a.custom_anims || []).map((n) => n.replace(/\.\w+$/, "")));
+  const safe = (n) => n.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40); // = _safe_anim_name di server
+  card.querySelector("#mxList").innerHTML = names.map((n) => `<label class="check"><input type="checkbox" value="${esc(n)}"
+    ${have.has(safe(n)) ? "checked disabled" : ""}> ${esc(n)}</label>`).join("");
+  card.hidden = false;
+  const picked = () => [...card.querySelectorAll("#mxList input:checked:not(:disabled)")].map((x) => x.value);
+  const add = card.querySelector("#mxAdd");
+  card.querySelector("#mxList").addEventListener("change", () => {
+    add.disabled = !picked().length;
+    add.textContent = picked().length ? `Pasang ${picked().length} animasi` : "Pasang ke karakter";
+  });
+  card.querySelector("#mxFind").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    card.querySelectorAll("#mxList label").forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(q); });
+  });
+  add.addEventListener("click", async () => {
+    add.disabled = true;
+    try { await api(`api/assets/${a.id}/rig/animations/library`, { method: "POST", body: JSON.stringify({ names: picked() }) }); openAsset(a.id, true); }
+    catch (err) { card.querySelector("#mxErr").textContent = err.message; add.disabled = false; }
+  });
 }
 function wireCustomAnims(a) {
+  wireMixamo(a);
   $("#animFiles")?.addEventListener("change", async (e) => {
     const fd = new FormData();
     [...e.target.files].forEach((f) => fd.append("files", f));
